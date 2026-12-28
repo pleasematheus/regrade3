@@ -5,11 +5,13 @@ O projeto é uma aplicação React + TypeScript + Vite. As dependências de prod
 ## Goals / Non-Goals
 
 **Goals:**
+
 - Atualizar todas as dependências para suas versões estáveis mais recentes
 - Validar que `tsc`, `vite build` e `eslint` continuam passando
 - Corrigir quaisquer breaking changes necessários para compatibilidade
 
 **Non-Goals:**
+
 - Trocar de biblioteca (ex.: substituir framer-motion por outra)
 - Alterar a arquitetura da aplicação
 - Atualizar dependências para versões beta ou release candidate
@@ -18,6 +20,7 @@ O projeto é uma aplicação React + TypeScript + Vite. As dependências de prod
 
 **Estratégia de atualização incremental por categoria**
 Atualizar por grupo (ex.: React core → tooling → UI libs) em vez de tudo de uma vez, para isolar problemas caso alguma versão introduza breaking change.
+
 - Alternativa descartada: `npm update --latest` em uma única rodada — dificulta identificar qual pacote causou falha.
 
 **Verificação manual de breaking changes**

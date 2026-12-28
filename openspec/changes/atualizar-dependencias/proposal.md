@@ -12,9 +12,11 @@ As dependências do projeto estão desatualizadas, acumulando patches de seguran
 ## Capabilities
 
 ### New Capabilities
+
 <!-- Nenhuma nova capacidade é introduzida — trata-se de manutenção de dependências -->
 
 ### Modified Capabilities
+
 <!-- Nenhuma especificação de requisito muda; apenas as versões das bibliotecas externas são atualizadas -->
 
 ## Impact
