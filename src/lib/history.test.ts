@@ -3,6 +3,7 @@ import {
   clearStoredHistory,
   computeResult,
   formatEntry,
+  formatEntryResult,
   formatResult,
   type HistoryEntry,
   loadHistory,
@@ -66,12 +67,27 @@ describe("computeResult", () => {
     expect(computeResult("10", "20", "0", true)).toBeNull()
     expect(computeResult("0", "20", "30", true)).not.toBeNull()
   })
+
+  it("não apresenta infinito como resultado válido", () => {
+    expect(computeResult("1", "9".repeat(309), "1", false)).toBeNull()
+  })
 })
 
 describe("formatResult", () => {
   it("aplica casas decimais e máscara pt-BR", () => {
     expect(formatResult(1234.5, 2)).toBe("1.234,50")
     expect(formatResult(60, 0)).toBe("60")
+  })
+
+  it("expande resultados em notação científica", () => {
+    expect(formatResult(1e21, 2)).toBe("1.000.000.000.000.000.000.000,00")
+    expect(formatResult(-1e21, 0)).toBe("-1.000.000.000.000.000.000.000")
+  })
+
+  it("limita a precisão recebida aos valores disponíveis na interface", () => {
+    expect(formatResult(-3, -3)).toBe("-3")
+    expect(formatResult(1, 101)).toBe("1,0000000000")
+    expect(formatResult(1, Number.NaN)).toBe("1,00")
   })
 })
 
@@ -82,6 +98,11 @@ describe("formatEntry", () => {
 
   it("respeita o sentido inverso da entrada", () => {
     expect(formatEntry(entry({ inverse: true }))).toBe("10 → 20 = 30 → 6,67")
+  })
+
+  it("preserva todos os dígitos de valores grandes no histórico", () => {
+    const large = "1.000.000.000.000.000.000.001"
+    expect(formatEntry(entry({ a: "1", b: large, c: "1" }))).toBe(`1 → ${large} = 1 → ${large},00`)
   })
 
   it("cai no texto original quando a entrada é ilegível", () => {
@@ -103,6 +124,33 @@ describe("loadHistory", () => {
     const atual = [entry({ inverse: true })]
     store.set(V2, JSON.stringify(atual))
     expect(loadHistory()).toEqual(atual)
+  })
+
+  it("recupera o sentido de entradas inversas que já foram migradas para v2", () => {
+    const original = "10 → 20 = 30 → 6,67"
+    store.set(V2, JSON.stringify([entry({ inverse: false, text: original })]))
+
+    const [migrada] = loadHistory()
+
+    expect(migrada.inverse).toBe(true)
+    expect(formatEntry(migrada)).toBe(original)
+    expect(formatEntryResult(migrada)).toBe("6,67")
+  })
+
+  it("recupera campos com ponto decimal de entradas já migradas para v2", () => {
+    const original = "1.5 → 3 = 2 → 2.25"
+    store.set(
+      V2,
+      JSON.stringify([
+        entry({ a: "1.5", b: "3", c: "2", inverse: false, decimalPlaces: 0, text: original }),
+      ]),
+    )
+
+    const [migrada] = loadHistory()
+
+    expect(migrada).toMatchObject({ a: "1,5", b: "3", c: "2", inverse: true, decimalPlaces: 2 })
+    expect(formatEntry(migrada)).toBe(original)
+    expect(formatEntryResult(migrada)).toBe("2.25")
   })
 
   it("migra o v1 preservando a exibição original", () => {
@@ -128,6 +176,94 @@ describe("loadHistory", () => {
   it("assume proporção direta ao migrar, pois o sentido não existia no v1", () => {
     store.set(V1, JSON.stringify([{ id: "x", text: "10 → 20 = 30 → 60,00" }]))
     expect(loadHistory()[0].inverse).toBe(false)
+  })
+
+  it("preserva e recupera a proporção inversa quando o resultado a identifica", () => {
+    const original = "10 → 20 = 30 → 6,67"
+    store.set(V1, JSON.stringify([{ id: "x", text: original }]))
+
+    const [migrada] = loadHistory()
+
+    expect(migrada.inverse).toBe(true)
+    expect(formatEntry(migrada)).toBe(original)
+    expect(formatEntryResult(migrada)).toBe("6,67")
+  })
+
+  it("recupera valores e sentido de um cálculo antigo com ponto decimal", () => {
+    const original = "1.5 → 3 = 2 → 2.25"
+    store.set(LEGACY, JSON.stringify([original]))
+
+    const [migrada] = loadHistory()
+
+    expect(migrada).toMatchObject({ a: "1,5", b: "3", c: "2", inverse: true, decimalPlaces: 2 })
+    expect(formatEntry(migrada)).toBe(original)
+  })
+
+  it("mantém a interpretação atual quando o ponto pode ser separador de milhar", () => {
+    const original = "1 → 1.000 = 1 → 1.000"
+    store.set(V1, JSON.stringify([original]))
+
+    const [migrada] = loadHistory()
+
+    expect(migrada).toMatchObject({ a: "1", b: "1.000", c: "1", decimalPlaces: 0 })
+    expect(formatEntry(migrada)).toBe(original)
+  })
+
+  it("identifica o sentido inverso com o arredondamento das versões antigas", () => {
+    const original = "1 → 2,01 = 2 → 1,00"
+    store.set(V1, JSON.stringify([original]))
+
+    const [migrada] = loadHistory()
+
+    expect(migrada.inverse).toBe(true)
+    expect(formatEntry(migrada)).toBe(original)
+  })
+
+  it("preserva o texto quando os dois sentidos produzem o mesmo resultado", () => {
+    const original = "2 → 10 = 2 → 10,00"
+    store.set(V1, JSON.stringify([original]))
+
+    const [migrada] = loadHistory()
+
+    expect(migrada.inverse).toBe(false)
+    expect(formatEntry(migrada)).toBe(original)
+  })
+
+  it("mantém o texto antigo quando o sentido não pode ser recuperado", () => {
+    const original = "10 → 20 = 30 → 99,99"
+    store.set(V1, JSON.stringify([{ id: "x", text: original }]))
+
+    const [migrada] = loadHistory()
+
+    expect(formatEntry(migrada)).toBe(original)
+    expect(formatEntryResult(migrada)).toBe("99,99")
+  })
+
+  it("mantém as chaves antigas quando não consegue salvar a migração", () => {
+    store.set(V1, JSON.stringify([{ id: "x", text: "10 → 20 = 30 → 60,00" }]))
+    installStorage({
+      setItem: () => {
+        throw new Error("cota estourada")
+      },
+    })
+
+    const [primeira] = loadHistory()
+    const [segunda] = loadHistory()
+    expect(primeira.id).toBe(segunda.id)
+    expect(store.has(V1)).toBe(true)
+    expect(store.has(V2)).toBe(false)
+
+    installStorage()
+    expect(loadHistory()).toHaveLength(1)
+    expect(store.has(V2)).toBe(true)
+    expect(store.has(V1)).toBe(false)
+  })
+
+  it("migra as duas chaves antigas quando coexistem", () => {
+    store.set(V1, JSON.stringify(["10 → 20 = 30 → 60,00"]))
+    store.set(LEGACY, JSON.stringify(["1 → 2 = 3 → 6,00"]))
+
+    expect(loadHistory().map(formatEntry)).toEqual(["10 → 20 = 30 → 60,00", "1 → 2 = 3 → 6,00"])
   })
 
   it("preserva o texto de entradas antigas que não podem ser parseadas", () => {
@@ -164,12 +300,28 @@ describe("loadHistory", () => {
 })
 
 describe("saveHistory e clearStoredHistory", () => {
-  it("grava e apaga sob a chave v2", () => {
+  it("grava e mantém uma lista vazia após limpar", () => {
     saveHistory([entry()])
     expect(JSON.parse(store.get(V2) ?? "null")).toEqual([entry()])
 
     clearStoredHistory()
-    expect(store.has(V2)).toBe(false)
+    expect(JSON.parse(store.get(V2) ?? "null")).toEqual([])
+  })
+
+  it("não restaura uma chave antiga que não pôde ser removida", () => {
+    store.set(V1, JSON.stringify(["10 → 20 = 30 → 60,00"]))
+    store.set(LEGACY, JSON.stringify(["1 → 2 = 3 → 6,00"]))
+    expect(loadHistory()).toHaveLength(2)
+    store.set(LEGACY, JSON.stringify(["1 → 2 = 3 → 6,00"]))
+    installStorage({
+      removeItem: () => {
+        throw new Error("bloqueado")
+      },
+    })
+
+    expect(clearStoredHistory()).toBe(true)
+    expect(store.has(LEGACY)).toBe(true)
+    expect(loadHistory()).toEqual([])
   })
 
   it("engole erro de cota sem propagar", () => {

@@ -2,20 +2,15 @@ import clsx from "clsx"
 import { AnimatePresence, useReducedMotion } from "framer-motion"
 import * as m from "framer-motion/m"
 import type React from "react"
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { TextMorph } from "torph/react"
-import {
-  clearStoredHistory,
-  computeResult,
-  formatResult,
-  type HistoryEntry,
-  loadHistory,
-  saveHistory,
-} from "../lib/history"
-import { caretAfterMask, maskBR, stepBR } from "../lib/mask"
+import { computeExactResult, formatExactResult } from "../lib/decimal"
+import { formatEntryResult, type HistoryEntry, normalizeDecimalPlaces } from "../lib/history"
+import { type HistoryChange, HistorySession, type HistorySnapshot } from "../lib/historySession"
+import { maskBR } from "../lib/mask"
+import CalculatorGrid from "./CalculatorGrid"
+import CalculatorToolbar from "./CalculatorToolbar"
 import History from "./History"
-import MorphInput from "./MorphInput"
-import ProportionArrow from "./ProportionArrow"
 
 type CalculatorState = {
   a: number | string
@@ -53,20 +48,11 @@ function calculatorReducer(state: CalculatorState, action: CalculatorAction): Ca
         a: action.entry.a,
         b: action.entry.b,
         c: action.entry.c,
-        decimalPlaces: action.entry.decimalPlaces,
+        decimalPlaces: normalizeDecimalPlaces(action.entry.decimalPlaces),
         isInverselyProportional: action.entry.inverse,
       }
   }
 }
-
-const fieldBase =
-  "w-full bg-panel border border-edge rounded-lg px-3 py-2.5 text-center text-lg font-medium tabular-nums text-ink transition-[border-color,box-shadow] duration-200 focus:outline-none focus:border-brand focus:ring-2 focus:ring-glow placeholder:text-ink-muted placeholder:font-normal"
-
-const resultField =
-  "block w-full bg-brand border border-transparent rounded-lg px-3 py-2.5 text-center text-lg font-bold tabular-nums text-brand-on"
-
-const toolBtn =
-  "px-2.5 py-1.5 rounded-md text-sm text-ink-muted hover:text-ink hover:bg-panel-alt transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-glow"
 
 const Inputs: React.FC = () => {
   const [state, dispatch] = useReducer(calculatorReducer, {
@@ -81,8 +67,43 @@ const Inputs: React.FC = () => {
   const [copyLabel, setCopyLabel] = useState("Copiar resultado")
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [showHistory, setShowHistory] = useState(false)
-  const [history, setHistory] = useState<Array<HistoryEntry>>(loadHistory)
+  const [history, setHistory] = useState<Array<HistoryEntry>>([])
+  const [historyReady, setHistoryReady] = useState(false)
+  const [historyPersisted, setHistoryPersisted] = useState(true)
+  const [historySession] = useState(() => new HistorySession())
+  const mounted = useRef(false)
   const reduced = useReducedMotion()
+
+  const applyHistorySnapshot = useCallback((snapshot: HistorySnapshot) => {
+    if (!mounted.current) return
+    setHistory(snapshot.entries)
+    setHistoryPersisted(snapshot.persisted)
+    setHistoryReady(true)
+  }, [])
+
+  useEffect(() => {
+    mounted.current = true
+    const refresh = () => {
+      void historySession
+        .refresh()
+        .then(applyHistorySnapshot)
+        .catch(() => {
+          if (mounted.current) {
+            setHistoryReady(true)
+            setHistoryPersisted(false)
+          }
+        })
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith("calculationHistory")) refresh()
+    }
+    window.addEventListener("storage", onStorage)
+    refresh()
+    return () => {
+      mounted.current = false
+      window.removeEventListener("storage", onStorage)
+    }
+  }, [historySession, applyHistorySnapshot])
 
   // Feedback de "copiado" por item: some sozinho e o cleanup evita escrever
   // estado depois que o painel some.
@@ -92,49 +113,8 @@ const Inputs: React.FC = () => {
     return () => clearTimeout(timer)
   }, [copiedId])
 
-  const inputARef = useRef<HTMLInputElement>(null)
-  const inputBRef = useRef<HTMLInputElement>(null)
-  const inputCRef = useRef<HTMLInputElement>(null)
-  const pendingCaret = useRef<{ input: HTMLInputElement; position: number } | null>(null)
-
-  useLayoutEffect(() => {
-    const pending = pendingCaret.current
-    if (!pending) return
-    pendingCaret.current = null
-    pending.input.setSelectionRange(pending.position, pending.position)
-  })
-
-  const handleChange = (field: "a" | "b" | "c") => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const input = e.target
-    pendingCaret.current = {
-      input,
-      position: caretAfterMask(input.value, input.selectionStart ?? input.value.length),
-    }
-    dispatch({ type: "setField", field, value: input.value })
-  }
-
-  const handleKeyDown =
-    (field: "a" | "b" | "c", next: React.RefObject<HTMLInputElement | null>) =>
-    (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === "Enter") {
-        e.preventDefault()
-        next.current?.focus()
-        return
-      }
-      // ponytail: setas ↑↓ replicam o step do input[type=number]. Passo fixo de 1,
-      // sem shift/page-up — se precisar de passo variável, ler decimalPlaces aqui.
-      const step = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0
-      if (step === 0) return
-      e.preventDefault()
-      dispatch({
-        type: "setField",
-        field,
-        value: stepBR(e.currentTarget.value, step),
-      })
-    }
-
   const d = useMemo(
-    () => computeResult(String(a), String(b), String(c), isInverselyProportional) ?? "",
+    () => computeExactResult(String(a), String(b), String(c), isInverselyProportional),
     [a, b, c, isInverselyProportional],
   )
 
@@ -142,8 +122,8 @@ const Inputs: React.FC = () => {
     ? { duration: 0 }
     : { duration: 0.25, ease: [0.16, 1, 0.3, 1] as const }
 
-  const hasResult = typeof d === "number" && !Number.isNaN(d)
-  const formatted = hasResult ? formatResult(d, decimalPlaces) : ""
+  const hasResult = d !== null
+  const formatted = hasResult ? formatExactResult(d, decimalPlaces) : ""
 
   const currentEntry = (): HistoryEntry => ({
     id: crypto.randomUUID(),
@@ -154,9 +134,13 @@ const Inputs: React.FC = () => {
     decimalPlaces,
   })
 
-  const persist = (next: Array<HistoryEntry>) => {
-    setHistory(next)
-    saveHistory(next)
+  const persist = (change: HistoryChange) => {
+    void historySession
+      .dispatch(change)
+      .then(applyHistorySnapshot)
+      .catch(() => {
+        if (mounted.current) setHistoryPersisted(false)
+      })
   }
 
   const copyToClipboard = () => {
@@ -171,23 +155,22 @@ const Inputs: React.FC = () => {
   }
 
   const addToHistory = () => {
-    if (!hasResult) return
-    persist([...history, currentEntry()])
+    if (!hasResult || !historyReady) return
+    persist({ type: "add", entry: currentEntry() })
   }
 
   const clearHistory = () => {
-    setHistory([])
-    clearStoredHistory()
+    persist({ type: "clear" })
   }
 
   const deleteEntry = (id: string) => {
-    persist(history.filter((entry) => entry.id !== id))
+    persist({ type: "delete", id })
   }
 
   /** Sobrescreve a entrada com o cálculo que está na calculadora agora. */
   const updateEntry = (id: string) => {
-    if (!hasResult) return
-    persist(history.map((entry) => (entry.id === id ? { ...currentEntry(), id } : entry)))
+    if (!hasResult || !historyReady) return
+    persist({ type: "update", entry: { ...currentEntry(), id } })
   }
 
   const reuseEntry = (entry: HistoryEntry) => {
@@ -196,118 +179,34 @@ const Inputs: React.FC = () => {
   }
 
   const copyEntry = (entry: HistoryEntry) => {
-    const result = computeResult(entry.a, entry.b, entry.c, entry.inverse)
+    const result = formatEntryResult(entry)
     if (result === null) return
     navigator.clipboard
-      .writeText(formatResult(result, entry.decimalPlaces))
+      .writeText(result)
       .then(() => setCopiedId(entry.id))
       .catch((err) => console.error("Erro ao copiar:", err))
   }
 
   return (
     <div className="w-full max-w-sm flex flex-col gap-4">
-      {/* Calculator grid */}
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-2 gap-y-2 sm:gap-x-3">
-        <MorphInput
-          ref={inputARef}
-          type="text"
-          inputMode="decimal"
-          className={fieldBase}
-          onChange={handleChange("a")}
-          onKeyDown={handleKeyDown("a", inputBRef)}
-          value={String(a ?? "")}
-          placeholder="A"
-          aria-label="Campo A"
-        />
+      <CalculatorGrid
+        a={a}
+        b={b}
+        c={c}
+        inverse={isInverselyProportional}
+        hasResult={hasResult}
+        formatted={formatted}
+        onFieldChange={(field, value) => dispatch({ type: "setField", field, value })}
+      />
 
-        <ProportionArrow inverse={isInverselyProportional} />
-
-        <MorphInput
-          ref={inputBRef}
-          type="text"
-          inputMode="decimal"
-          className={fieldBase}
-          onChange={handleChange("b")}
-          onKeyDown={handleKeyDown("b", inputCRef)}
-          value={String(b ?? "")}
-          placeholder="B"
-          aria-label="Campo B"
-        />
-
-        <div className="col-span-3 flex justify-center" aria-hidden="true">
-          <span className="text-xs font-semibold text-ink-muted tracking-widest select-none">
-            =
-          </span>
-        </div>
-
-        <MorphInput
-          ref={inputCRef}
-          type="text"
-          inputMode="decimal"
-          className={fieldBase}
-          onChange={handleChange("c")}
-          onKeyDown={handleKeyDown("c", inputARef)}
-          value={String(c ?? "")}
-          placeholder="C"
-          aria-label="Campo C"
-        />
-
-        <ProportionArrow inverse={isInverselyProportional} />
-
-        <output aria-label="Resultado" className={resultField}>
-          <TextMorph locale="pt-BR" className={clsx(!hasResult && "text-brand-on/60 font-normal")}>
-            {hasResult ? formatted : "X"}
-          </TextMorph>
-        </output>
-      </div>
-
-      {/* Toolbar */}
-      <div className="flex items-center justify-center bg-panel rounded-lg p-1 gap-0.5">
-        <button
-          type="button"
-          onClick={() => dispatch({ type: "decreaseDecimal" })}
-          className={toolBtn}
-          aria-label="Reduzir casas decimais"
-        >
-          −
-        </button>
-        <span className="px-1 text-xs font-medium text-ink-muted tabular-nums min-w-[3ch] text-center select-none">
-          <TextMorph>{String(decimalPlaces)}</TextMorph>
-        </span>
-        <button
-          type="button"
-          onClick={() => dispatch({ type: "increaseDecimal" })}
-          className={toolBtn}
-          aria-label="Aumentar casas decimais"
-        >
-          +
-        </button>
-
-        <div className="w-px h-5 bg-edge-subtle mx-1" aria-hidden="true" />
-
-        <button
-          type="button"
-          onClick={() => dispatch({ type: "toggleProportional" })}
-          className={clsx(
-            "px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-glow",
-            isInverselyProportional
-              ? "bg-brand text-brand-on"
-              : "text-ink-muted hover:text-ink hover:bg-panel-alt",
-          )}
-        >
-          ↔ Inverso
-        </button>
-
-        <div className="w-px h-5 bg-edge-subtle mx-1" aria-hidden="true" />
-
-        <button
-          type="button"
-          onClick={() => dispatch({ type: "clearInputs" })}
-          className="px-3 py-1.5 rounded-md text-xs font-medium text-ink-muted hover:text-danger hover:bg-panel-alt transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-glow"
-        >
-          ✕ Limpar
-        </button>
-      </div>
+      <CalculatorToolbar
+        decimalPlaces={decimalPlaces}
+        inverse={isInverselyProportional}
+        onDecrease={() => dispatch({ type: "decreaseDecimal" })}
+        onIncrease={() => dispatch({ type: "increaseDecimal" })}
+        onToggleInverse={() => dispatch({ type: "toggleProportional" })}
+        onClear={() => dispatch({ type: "clearInputs" })}
+      />
 
       {/* Actions */}
       <div className="flex flex-col gap-2">
@@ -354,7 +253,8 @@ const Inputs: React.FC = () => {
                 onCopy={copyEntry}
                 onReuse={reuseEntry}
                 onUpdate={updateEntry}
-                canSave={hasResult}
+                canSave={hasResult && historyReady}
+                persisted={historyPersisted}
                 copiedId={copiedId}
               />
             </m.div>

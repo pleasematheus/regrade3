@@ -54,6 +54,18 @@ describe("stepBR", () => {
     expect(stepBR("0,1", 1)).toBe("1,1")
     expect(stepBR("-1", -1)).toBe("-2")
   })
+
+  it("incrementa decimais próximos de zero sem tratar o expoente como dígitos", () => {
+    expect(stepBR("-0,9999999", 1)).toBe("0,0000001")
+    expect(stepBR("0,9999999", -1)).toBe("-0,0000001")
+    expect(stepBR("0,00000000001", 1)).toBe("1,00000000001")
+  })
+
+  it("incrementa e decrementa números maiores que a precisão de Number", () => {
+    const large = "1.000.000.000.000.000.000.000"
+    expect(stepBR(large, 1)).toBe("1.000.000.000.000.000.000.001")
+    expect(stepBR(large, -1)).toBe("999.999.999.999.999.999.999")
+  })
 })
 
 describe("caretAfterMask", () => {

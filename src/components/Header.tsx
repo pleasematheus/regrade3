@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
-
-type Theme = "light" | "dark" | "system"
+import { loadTheme, saveTheme, type Theme } from "../lib/theme"
 
 const THEMES: Theme[] = ["light", "dark", "system"]
 
@@ -9,9 +8,6 @@ const LABELS: Record<Theme, string> = {
   dark: "Tema escuro. Clique para usar o tema do sistema",
   system: "Tema do sistema. Clique para usar o tema claro",
 }
-
-const isTheme = (value: string | null): value is Theme =>
-  value === "light" || value === "dark" || value === "system"
 
 const SunIcon = () => (
   <svg
@@ -71,10 +67,7 @@ const ICONS: Record<Theme, () => React.JSX.Element> = {
 }
 
 const Header = () => {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const stored = localStorage.getItem("theme")
-    return isTheme(stored) ? stored : "system"
-  })
+  const [theme, setTheme] = useState<Theme>(loadTheme)
 
   useEffect(() => {
     if (theme !== "system") {
@@ -95,7 +88,7 @@ const Header = () => {
   const cycleTheme = () => {
     const next = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]
     setTheme(next)
-    localStorage.setItem("theme", next)
+    saveTheme(next)
   }
 
   const Icon = ICONS[theme]
