@@ -4,19 +4,19 @@ Garantir que os campos numéricos aceitem valores decimais e sejam operáveis po
 ## Requirements
 
 ### Requirement: Campos aceitam números decimais
-Os campos de entrada A, B e C SHALL aceitar valores com casas decimais usando ponto (`.`) como separador, permitindo grandezas como `1.5`, `0.25` e `3.14`.
+Os campos de entrada A, B e C SHALL aceitar valores com casas decimais usando vírgula (`,`) como separador, permitindo grandezas como `1,5`, `0,25` e `3,14`. O ponto (`.`) separa milhares.
 
 #### Scenario: Entrada de valor decimal
-- **WHEN** o usuário digita `1.5` no campo A
-- **THEN** o campo exibe `1.5` e o cálculo usa esse valor corretamente
+- **WHEN** o usuário digita `1,5` no campo A
+- **THEN** o campo exibe `1,5` e o cálculo usa esse valor corretamente
 
 #### Scenario: Cálculo com decimais
-- **WHEN** os campos A=`2`, B=`3.5` e C=`4` estão preenchidos
-- **THEN** o resultado D exibe `7.00` (com 2 casas decimais padrão)
+- **WHEN** os campos A=`2`, B=`3,5` e C=`4` estão preenchidos
+- **THEN** o resultado D exibe `7,00` (com 2 casas decimais padrão)
 
 #### Scenario: Campo vazio não bloqueia entrada decimal
-- **WHEN** o usuário apaga o conteúdo de um campo e digita `0.5`
-- **THEN** o campo aceita a entrada sem descartar o ponto decimal
+- **WHEN** o usuário apaga o conteúdo de um campo e digita `0,5`
+- **THEN** o campo aceita a entrada sem descartar a vírgula decimal
 
 ### Requirement: Seta para cima e para baixo incrementa e decrementa valores
 Os campos de entrada A, B e C SHALL suportar navegação por seta (↑/↓ do teclado) para incrementar e decrementar o valor numérico em passos inteiros.
@@ -34,7 +34,7 @@ Os campos de entrada A, B e C SHALL suportar navegação por seta (↑/↓ do te
 - **THEN** o campo A passa a exibir `1` (ou `0`, comportamento nativo do browser)
 
 ### Requirement: Spinners nativos do browser são ocultados
-Os campos de entrada `type="number"` SHALL NOT exibir os controles de spinner nativos do browser (setas internas ao campo), para manter a estética visual do projeto.
+Os campos de entrada SHALL NOT exibir controles de spinner nativos do browser (setas internas ao campo).
 
 #### Scenario: Ausência de spinners
 - **WHEN** o usuário inspeciona visualmente os campos de entrada

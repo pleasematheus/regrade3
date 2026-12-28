@@ -17,12 +17,46 @@ export function parseBR(masked: string): number {
   return Number(masked.replace(/\./g, "").replace(",", "."))
 }
 
+/** Expande a notação científica produzida por Number sem alterar seus algarismos. */
+export function expandExponential(value: string): string {
+  const match = /^(-?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(value)
+  if (!match) return value
+
+  const [, sign, integer, fraction = "", exponentText] = match
+  const digits = integer + fraction
+  const decimalPosition = integer.length + Number(exponentText)
+
+  if (decimalPosition <= 0) return `${sign}0.${"0".repeat(-decimalPosition)}${digits}`
+  if (decimalPosition >= digits.length) {
+    return `${sign}${digits}${"0".repeat(decimalPosition - digits.length)}`
+  }
+  return `${sign}${digits.slice(0, decimalPosition)}.${digits.slice(decimalPosition)}`
+}
+
 /** Soma `delta` ao valor mascarado, devolvendo já mascarado. Campo vazio parte de 0. */
 export function stepBR(masked: string, delta: number): string {
-  const current = parseBR(masked)
-  const next = (Number.isNaN(current) ? 0 : current) + delta
-  // toFixed(10) evita 0,1 + 1 = 1,1000000000000001
-  return maskBR(Number(next.toFixed(10)).toString().replace(".", ","))
+  if (!Number.isFinite(delta)) return maskBR(masked)
+
+  const current = masked.replace(/\./g, "").replace(",", ".")
+  const currentMatch = /^(-?)(\d*)(?:\.(\d*))?$/.exec(current)
+  const deltaMatch = /^(-?)(\d+)(?:\.(\d+))?$/.exec(expandExponential(String(delta)))
+  if (!deltaMatch) return maskBR(masked)
+
+  const currentInteger = currentMatch?.[2] || "0"
+  const currentFraction = currentMatch?.[3] || ""
+  const deltaFraction = deltaMatch[3] || ""
+  const scale = Math.max(currentFraction.length, deltaFraction.length)
+  const currentDigits = `${currentInteger}${currentFraction.padEnd(scale, "0")}`
+  const deltaDigits = `${deltaMatch[2]}${deltaFraction.padEnd(scale, "0")}`
+  const currentValue = BigInt(currentDigits) * (currentMatch?.[1] ? -1n : 1n)
+  const deltaValue = BigInt(deltaDigits) * (deltaMatch[1] ? -1n : 1n)
+  const sum = currentValue + deltaValue
+  const sign = sum < 0n ? "-" : ""
+  const digits = (sum < 0n ? -sum : sum).toString().padStart(scale + 1, "0")
+  const integer = scale ? digits.slice(0, -scale) : digits
+  const fraction = scale ? digits.slice(-scale).replace(/0+$/, "") : ""
+
+  return maskBR(`${sign}${integer}${fraction ? `,${fraction}` : ""}`)
 }
 
 /** Preserva a posição do cursor após aplicar a máscara, incluindo sinal e vírgula. */

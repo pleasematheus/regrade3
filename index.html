@@ -14,7 +14,7 @@
   <meta property="og:locale" content="pt_BR" />
   <meta property="og:image" content="/calculator.png">
   <title>Regra de 3</title>
-  <script>document.documentElement.dataset.theme=(p=>p==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p)(localStorage.getItem('theme')||'system')</script>
+  <script>(()=>{let p='system';try{const t=localStorage.getItem('theme');if(t==='light'||t==='dark'||t==='system')p=t}catch{}document.documentElement.dataset.theme=p==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p})()</script>
 </head>
 
 <body>

@@ -17,10 +17,27 @@ const History: React.FC<{
   onReuse: (entry: HistoryEntry) => void
   onUpdate: (id: string) => void
   canSave: boolean
+  persisted: boolean
   copiedId: string | null
-}> = ({ history, onClear, onSave, onDelete, onCopy, onReuse, onUpdate, canSave, copiedId }) => {
+}> = ({
+  history,
+  onClear,
+  onSave,
+  onDelete,
+  onCopy,
+  onReuse,
+  onUpdate,
+  canSave,
+  persisted,
+  copiedId,
+}) => {
   return (
     <div className="flex flex-col gap-2 pt-1">
+      {!persisted && (
+        <p role="status" className="text-xs text-danger px-1">
+          Não foi possível salvar o histórico. As alterações ficam apenas nesta aba.
+        </p>
+      )}
       <div className="flex items-center justify-between px-1">
         <span className="text-xs font-medium text-ink-muted">
           {history.length} cálculo{history.length !== 1 ? "s" : ""}
